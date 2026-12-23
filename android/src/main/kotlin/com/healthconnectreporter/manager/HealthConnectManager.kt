@@ -1,6 +1,7 @@
 package com.healthconnectreporter.manager
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlin.reflect.KClass
 
 class HealthConnectManager(
     private val context: Context,
@@ -128,7 +130,7 @@ class HealthConnectManager(
         scope.launch {
             try {
                 val granted = client!!.permissionController.getGrantedPermissions()
-                val readableNames = granted.mapNotNull { permissionToTypeName(it) }
+                val readableNames = granted.mapNotNull { typeNames[it] }.distinct()
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     result.success(readableNames)
                 }
@@ -164,13 +166,14 @@ class HealthConnectManager(
             return
         }
         try {
-            val intent = context.packageManager
-                .getLaunchIntentForPackage("com.google.android.apps.healthdata")
-            if (intent != null) {
-                act.startActivity(intent)
-                result.success(true)
+            // Android's own Health Connect screen from Android 14 on, the app's before that.
+            act.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+            result.success(true)
+        } catch (e: ActivityNotFoundException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Part of the system there, so there is nothing to install.
+                result.success(false)
             } else {
-                // Health Connect not installed — open Play Store listing
                 installHealthConnect(result)
             }
         } catch (e: Exception) {
@@ -218,67 +221,45 @@ class HealthConnectManager(
     }
 
     // ── Permission type mapping ──────────────────────────────────
+    private val recordClasses: Map<String, KClass<out Record>> = mapOf(
+        "steps"                to StepsRecord::class,
+        "distance"             to DistanceRecord::class,
+        "floors"               to FloorsClimbedRecord::class,
+        "activeCalories"       to ActiveCaloriesBurnedRecord::class,
+        "totalCalories"        to TotalCaloriesBurnedRecord::class,
+        "exercise"             to ExerciseSessionRecord::class,
+        "speed"                to SpeedRecord::class,
+        "power"                to PowerRecord::class,
+        "sleep"                to SleepSessionRecord::class,
+        "heartRate"            to HeartRateRecord::class,
+        "restingHeartRate"     to RestingHeartRateRecord::class,
+        "heartRateVariability" to HeartRateVariabilityRmssdRecord::class,
+        "oxygenSaturation"     to OxygenSaturationRecord::class,
+        "bloodPressure"        to BloodPressureRecord::class,
+        "bloodGlucose"         to BloodGlucoseRecord::class,
+        "respiratoryRate"      to RespiratoryRateRecord::class,
+        "vo2Max"               to Vo2MaxRecord::class,
+        "bodyTemperature"      to BodyTemperatureRecord::class,
+        "height"               to HeightRecord::class,
+        "weight"               to WeightRecord::class,
+        "bodyFat"              to BodyFatRecord::class,
+        "leanBodyMass"         to LeanBodyMassRecord::class,
+        "boneMass"             to BoneMassRecord::class,
+        "basalMetabolicRate"   to BasalMetabolicRateRecord::class,
+        "nutrition"            to NutritionRecord::class,
+        "hydration"            to HydrationRecord::class,
+    )
+
     private fun permissionForType(typeName: String, read: Boolean): String? {
-        val recordClass = when (typeName) {
-            "steps"                -> StepsRecord::class
-            "distance"             -> DistanceRecord::class
-            "floors"               -> FloorsClimbedRecord::class
-            "activeCalories"       -> ActiveCaloriesBurnedRecord::class
-            "totalCalories"        -> TotalCaloriesBurnedRecord::class
-            "exercise"             -> ExerciseSessionRecord::class
-            "speed"                -> SpeedRecord::class
-            "power"                -> PowerRecord::class
-            "sleep"                -> SleepSessionRecord::class
-            "heartRate"            -> HeartRateRecord::class
-            "restingHeartRate"     -> RestingHeartRateRecord::class
-            "heartRateVariability" -> HeartRateVariabilityRmssdRecord::class
-            "oxygenSaturation"     -> OxygenSaturationRecord::class
-            "bloodPressure"        -> BloodPressureRecord::class
-            "bloodGlucose"         -> BloodGlucoseRecord::class
-            "respiratoryRate"      -> RespiratoryRateRecord::class
-            "vo2Max"               -> Vo2MaxRecord::class
-            "bodyTemperature"      -> BodyTemperatureRecord::class
-            "height"               -> HeightRecord::class
-            "weight"               -> WeightRecord::class
-            "bodyFat"              -> BodyFatRecord::class
-            "leanBodyMass"         -> LeanBodyMassRecord::class
-            "boneMass"             -> BoneMassRecord::class
-            "basalMetabolicRate"   -> BasalMetabolicRateRecord::class
-            "nutrition"            -> NutritionRecord::class
-            "hydration"            -> HydrationRecord::class
-            else                   -> return null
-        }
+        val recordClass = recordClasses[typeName] ?: return null
         return if (read) HealthPermission.getReadPermission(recordClass)
         else HealthPermission.getWritePermission(recordClass)
     }
 
-    private fun permissionToTypeName(permission: String): String? {
-        return when {
-            permission.contains("Steps")                -> "steps"
-            permission.contains("Distance")             -> "distance"
-            permission.contains("FloorsClimbed")        -> "floors"
-            permission.contains("ActiveCalories")       -> "activeCalories"
-            permission.contains("TotalCalories")        -> "totalCalories"
-            permission.contains("ExerciseSession")      -> "exercise"
-            permission.contains("SleepSession")         -> "sleep"
-            permission.contains("HeartRateVariability")  -> "heartRateVariability"
-            permission.contains("RestingHeartRate")      -> "restingHeartRate"
-            permission.contains("HeartRate")             -> "heartRate"
-            permission.contains("OxygenSaturation")     -> "oxygenSaturation"
-            permission.contains("BloodPressure")        -> "bloodPressure"
-            permission.contains("BloodGlucose")         -> "bloodGlucose"
-            permission.contains("RespiratoryRate")      -> "respiratoryRate"
-            permission.contains("Vo2Max")               -> "vo2Max"
-            permission.contains("BodyTemperature")      -> "bodyTemperature"
-            permission.contains("Height")               -> "height"
-            permission.contains("Weight")               -> "weight"
-            permission.contains("BodyFat")              -> "bodyFat"
-            permission.contains("LeanBodyMass")         -> "leanBodyMass"
-            permission.contains("BoneMass")             -> "boneMass"
-            permission.contains("BasalMetabolicRate")   -> "basalMetabolicRate"
-            permission.contains("Nutrition")            -> "nutrition"
-            permission.contains("Hydration")            -> "hydration"
-            else                                        -> null
-        }
+    /** Type names by permission, read and write alike: READ_STEPS and WRITE_STEPS are "steps". */
+    private val typeNames: Map<String, String> by lazy {
+        recordClasses.keys.flatMap { name ->
+            listOf(true, false).mapNotNull { read -> permissionForType(name, read)?.let { it to name } }
+        }.toMap()
     }
 }

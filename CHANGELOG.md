@@ -1,3 +1,12 @@
+## 1.0.2
+
+- Android 14 and later: fix `requestPermissions`, which returned `false` without
+  showing the permission screen. No host app changes are needed.
+- Android 14 and later: fix `openHealthApp`, which opened the Play Store instead
+  of Health Connect.
+- Android: fix `getGrantedPermissions`, which always returned an empty list. A
+  type with both read and write access is listed once.
+
 ## 1.0.1
 
 - Add iOS Swift Package Manager support (`Package.swift`); the plugin now builds
